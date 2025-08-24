@@ -1,12 +1,14 @@
-# item_detect package
+"""Top-level package for item-detect.
 
-"""A lightweight interface for YOLO26-based item detection.
-
-This package provides a simple wrapper around the YOLO26 inference engine and utilities
-for data annotation conversion.
+This package exposes key classes and utilities for inference and
+batch processing of items in images.
 """
 
-from .yolo import YOLO26Detector
-from .utils import annotation
+from .yolo import YOLO26
+from .batch import BatchInference, run_batch_inference
 
-__all__ = ["YOLO26Detector", "annotation"]
+__all__ = [
+    "YOLO26",
+    "BatchInference",
+    "run_batch_inference",
+]
