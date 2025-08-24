@@ -1,1 +1,8 @@
-# No runtime dependencies
+# Dependencies required to run the item-detect library
+# These packages are minimal and intentionally kept to a few
+# core libraries to maintain a lightweight footprint.
+
+ultralytics>=8.0.0
+opencv-python>=4.6.0
+numpy>=1.21.0
+pillow>=8.0.0
