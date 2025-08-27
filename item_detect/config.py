@@ -1,46 +1,30 @@
-"""Default configuration for item-detect library.
+# Configuration defaults for the item-detect library
+# These can be overridden by setting environment variables or using the `config` module in code.
 
-This module defines a lightweight dataclass that encapsulates the most
-commonly used settings for YOLO inference and post-processing.
-"""
+# Path to the YOLO model weights. Users may provide a custom weight file if needed.
+YOLO_WEIGHTS = "./weights/yolo26.pt"
 
-from dataclasses import dataclass
-import os
+# Confidence threshold for filtering detections.
+CONF_THRESHOLD = 0.25
 
+# IoU threshold used during non‑maximum suppression to suppress overlapping boxes.
+NMS_IOU_THRESHOLD = 0.45
 
-@dataclass
-class Config:
-    """Configuration parameters for the item-detect package.
+# Optional: choose the device for inference ('cpu' or 'cuda').
+# Users can also set CUDA_VISIBLE_DEVICES environment variable if they wish to restrict GPUs.
+DEVICE = "cpu"
 
-    Parameters
-    ----------
-    weights_path : str
-        Path to the YOLO weight file. Can be overridden with the
-        :envvar:`YOLO_WEIGHTS_PATH` environment variable.
-    conf_threshold : float
-        Confidence threshold used when filtering detections.
-    iou_threshold : float
-        Intersection‑over‑Union (IoU) threshold for non‑maximum suppression.
-    max_det : int
-        Maximum number of detections per image.
-    nms_threads : int
-        Number of threads to use for NMS. Defaults to the number of CPU
-        cores available.
+# Utility function to update configuration at runtime.
+
+def update_config(**kwargs):
+    """Update the module-level configuration variables.
+
+    Example usage:
+        from item_detect import config
+        config.update_config(CONF_THRESHOLD=0.30)
     """
-
-    weights_path: str = os.getenv("YOLO_WEIGHTS_PATH", "yolov8n.pt")
-    conf_threshold: float = 0.25
-    iou_threshold: float = 0.45
-    max_det: int = 100
-    nms_threads: int = os.cpu_count() or 1
-
-
-def get_default_config() -> Config:
-    """Return a fresh instance of the default configuration.
-
-    Returns
-    -------
-    Config
-        A new :class:`Config` object populated with the default values.
-    """
-    return Config()
+    for key, value in kwargs.items():
+        if key in globals():
+            globals()[key] = value
+        else:
+            raise KeyError(f"Unknown configuration key: {key}")

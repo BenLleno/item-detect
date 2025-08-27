@@ -1,85 +1,89 @@
-"""Simple wrapper around YOLO26 for inference.
+"""YOLO inference utilities for the item-detect library.
 
-The class wraps the `ultralytics.YOLO` interface, providing a convenient
-`predict` method that takes a path to an image and returns the detected
-objects.
+This module provides a lightweight wrapper around a YOLO model (currently based on the
+`ultralytics/yolov5` PyTorch Hub model).  The wrapper automatically loads the
+configured model weight file and exposes a simple ``predict`` method that returns
+bounding boxes in the format ``[x1, y1, x2, y2, confidence, class_id]``.
 
-Note: This file relies on the `ultralytics` package being installed.  The
-wrapper is intentionally lightweight to keep the library dependency‑free
-for the rest of the codebase.
+The module reads configuration constants from :mod:`item_detect.config`.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Union, List
+import cv2
+import torch
 
-try:
-    from ultralytics import YOLO
-except Exception as exc:  # pragma: no cover
-    raise ImportError("The 'ultralytics' package is required for YOLO26 inference.") from exc
+from .config import YOLO_WEIGHTS, CONF_THRESHOLD, NMS_IOU_THRESHOLD, DEVICE
 
 
-class YOLO26Detector:
-    """A minimal YOLO26 inference wrapper.
+class YOLO:
+    """A lightweight wrapper around a YOLO model.
 
     Parameters
     ----------
-    weights_path: str | Path | None
-        Path to the YOLO weights.  If ``None``, a default pretrained weights
-        file is used.
-    device: str | None
-        Device to run inference on (e.g., ``"cpu"`` or ``"cuda"``).  Defaults to CPU.
+    weights : str, optional
+        Path to the YOLO weights file.  Defaults to :data:`config.YOLO_WEIGHTS`.
+    device : str, optional
+        Device on which to run inference.  Defaults to :data:`config.DEVICE`.
     """
 
-    def __init__(self, weights_path: Union[str, Path] | None = None, device: str | None = None):
-        self.device = device or "cpu"
-        self.model = self._load_model(weights_path)
+    def __init__(self, weights: str = YOLO_WEIGHTS, device: str = DEVICE):
+        # Load the model from PyTorch Hub.  The "custom" tag allows loading
+        # arbitrary YOLO weights.
+        self.model = torch.hub.load(
+            "ultralytics/yolov5", "custom", path=weights, device=device
+        )
+        self.model.conf = CONF_THRESHOLD
+        self.model.iou = NMS_IOU_THRESHOLD
 
-    def _load_model(self, weights_path: Union[str, Path] | None):
-        if weights_path is None:
-            # Fallback to a light-weight pretrained model shipped with the library.
-            weights_path = Path(__file__).parent / "weights" / "yolo26.pt"
-            if not weights_path.exists():
-                raise FileNotFoundError(
-                    f"YOLO26 weights not found at {weights_path}. Provide a valid path."
-                )
-        return YOLO(str(weights_path), device=self.device)
-
-    def predict(
-        self,
-        image_path: Union[str, Path],
-        conf_thres: float = 0.25,
-        iou_thres: float = 0.45,
-    ) -> List[dict]:
+    def predict(self, image: cv2.Mat) -> list[float]:
         """Run inference on a single image.
 
         Parameters
         ----------
-        image_path: str | Path
-            Path to the image file.
-        conf_thres: float
-            Minimum confidence for detections.
-        iou_thres: float
-            IoU threshold for non‑maximum suppression.
+        image : cv2.Mat
+            Image in BGR format as typically returned by ``cv2.imread``.
 
         Returns
         -------
-        List[dict]
-            List of detections, each represented as a dictionary with keys:
-            ``bbox``, ``confidence``, ``class_id``, ``class_name``.
+        list[float]
+            Numpy array with shape ``(N, 6)`` where each row is ``[x1, y1, x2, y2, conf, cls_id]``.
         """
-        results = self.model(str(image_path), conf=conf_thres, iou=iou_thres)
-        # `results` is a list of `ultralytics.engine.results.Results`; we take the first
-        detections.  We convert them into a JSON‑serialisable format.
-        detections = []
-        for det in results[0]:
-            detections.append(
-                {
-                    "bbox": det.boxes.xyxy[0].tolist(),
-                    "confidence": float(det.boxes.conf[0]),
-                    "class_id": int(det.boxes.cls[0]),
-                    "class_name": det.names[det.boxes.cls[0]],
-                }
-            )
-        return detections
+        rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        results = self.model(rgb, size=640)
+        # results.xyxy[0] is a Tensor on GPU/CPU with shape (N, 6)
+        return results.xyxy[0].cpu().numpy().tolist()
+
+    def __call__(self, image: cv2.Mat) -> list[float]:
+        return self.predict(image)
+
+
+def predict_image(
+    image_path: str,
+    weights: str = YOLO_WEIGHTS,
+    device: str = DEVICE,
+) -> list[float]:
+    """Convenience helper to load an image and return predictions.
+
+    Parameters
+    ----------
+    image_path : str
+        Path to the image file.
+    weights : str, optional
+        Path to YOLO weights. Default to the configured weights.
+    device : str, optional
+        Device to run inference on. Default to the configured device.
+
+    Returns
+    -------
+    list[float]
+        Same as :meth:`YOLO.predict`.
+    """
+    image = cv2.imread(image_path)
+    if image is None:
+        raise FileNotFoundError(f"Image file not found: {image_path}")
+    yolo = YOLO(weights, device)
+    return yolo(image)
+
+
+__all__ = ["YOLO", "predict_image"]

@@ -1,14 +1,10 @@
-"""Top-level package for item-detect.
+"""Top‑level package for item‑detect.
 
-This package exposes key classes and utilities for inference and
-batch processing of items in images.
+The :mod:`item_detect` package exposes the public API through convenient imports.
+Consumers can access the :class:`item_detect.yolo.YOLO` class and the ``predict_image``
+function directly from the package root.
 """
 
-from .yolo import YOLO26
-from .batch import BatchInference, run_batch_inference
+from .yolo import YOLO, predict_image
 
-__all__ = [
-    "YOLO26",
-    "BatchInference",
-    "run_batch_inference",
-]
+__all__ = ["YOLO", "predict_image"]
