@@ -4,4 +4,4 @@ A lightweight Python library that uses YOLO26 for real‑time item identificatio
 
 ## Updates
 
-Commit 3
+Commit 7
