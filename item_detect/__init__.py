@@ -1,10 +1,22 @@
-"""Top‑level package for item‑detect.
+# -*- coding: utf-8 -*-
+"""Top level package for item-detect.
 
-The :mod:`item_detect` package exposes the public API through convenient imports.
-Consumers can access the :class:`item_detect.yolo.YOLO` class and the ``predict_image``
-function directly from the package root.
+The package exposes the public API of the library, including the YOLO
+inference engine and optional utility helpers.
 """
 
-from .yolo import YOLO, predict_image
+from .yolo import YOLODetector
+from .batch import YOLOBatch
+from .stream import YOLOStream
 
-__all__ = ["YOLO", "predict_image"]
+# Expose lightweight I/O helpers
+from .utils.io import load_image, cv2_to_pil, save_image
+
+__all__ = [
+    "YOLODetector",
+    "YOLOBatch",
+    "YOLOStream",
+    "load_image",
+    "cv2_to_pil",
+    "save_image",
+]
