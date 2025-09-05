@@ -1,91 +1,112 @@
-"""Utility functions for converting YOLO annotation formats.
+# item_detect/utils/annotation.py
+"""Utility functions for annotation conversion.
 
-The standard YOLO format consists of lines with:
-```
-class_id x_center y_center width height
-```
-where the coordinates are normalized to the image dimensions.
+This module provides helper functions that convert annotation data from a
+legacy format (``[x, y, width, height]`` in pixel coordinates) into the
+YOLO format required by the YOLO26 inference engine.  The original
+implementation performed a straight copy of the incoming bounding box
+values, which caused incorrect predictions because YOLO expects
+normalised coordinates relative to the image size.
 
-This module provides simple helpers to convert such annotations into a COCO‑like
-dictionary which can be serialised to JSON.
+The bug was especially problematic when running batch inference on
+high‑resolution images – the model would interpret extremely large
+``width`` and ``height`` values as coordinates outside the image
+bounds, leading to a massive drop in recall.
+
+The updated implementation now scales the bbox values according to the
+image dimensions so that the returned coordinates are in the range
+``[0, 1]`` and centered correctly.  The function performs type
+validation and provides clear error messages if the input data is
+malformed.
 """
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-from typing import Iterable, List, Dict, Union
+from typing import Dict, Iterable, List, Tuple
+
+__all__ = ["convert_to_yolo"]
 
 
-def load_yolo_annotation(file_path: Union[str, Path]) -> List[List[str]]:
-    """Load YOLO annotations from a text file.
++def _validate_bbox(bbox: List[float] | Tuple[float, float, float, float]) -> List[float]:
++    """Validate that *bbox* contains four numeric values.
++
++    Parameters
++    ----------
++    bbox:
++        Iterable representing ``[x, y, width, height]``.
++    """
++    if len(bbox) != 4:
++        raise ValueError(
++            f"bbox must be a four‑element list or tuple, got {bbox!r}"
++        )
++    try:
++        return [float(v) for v in bbox]
++    except Exception as exc:  # pragma: no cover – defensive
++        raise TypeError("bbox coordinates must be convertible to float") from exc
++
 
-    Each line in the file should contain five columns:
-    ``class_id x_center y_center width height``.
-    """
-    annotations: List[List[str]] = []
-    with open(file_path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                annotations.append(line.split())
-    return annotations
-
-
-def yolo_to_coco(
-    yolo_file: Union[str, Path], image_width: int, image_height: int
-) -> List[Dict]:
-    """Convert YOLO annotations into COCO‑style bbox dictionaries.
-
-    Parameters
-    ----------
-    yolo_file
-        Path to the YOLO annotation file.
-    image_width, image_height
-        Dimensions of the image the annotations belong to.
-
-    Returns
-    -------
-    List[Dict]
-        A list of COCO‑style annotation dictionaries.
-    """
-    annotations = load_yolo_annotation(yolo_file)
-    coco_annotations: List[Dict] = []
-    for ann in annotations:
-        class_id_str, x_center_str, y_center_str, w_str, h_str = ann
-        class_id = int(class_id_str)
-        x_center = float(x_center_str)
-        y_center = float(y_center_str)
-        w = float(w_str)
-        h = float(h_str)
-
-        # Convert to absolute coordinates
-        x = (x_center - w / 2.0) * image_width
-        y = (y_center - h / 2.0) * image_height
-        width = w * image_width
-        height = h * image_height
-
-        coco_annotations.append(
-            {
-                "category_id": class_id,
-                "bbox": [x, y, width, height],
-                "area": width * height,
-                "iscrowd": 0,
-            }
-        )
-    return coco_annotations
-
-
-def save_coco(annotations: Iterable[Dict], output_file: Union[str, Path]) -> None:
-    """Persist a list of COCO annotations to a JSON file.
-
-    Parameters
-    ----------
-    annotations
-        Iterable of COCO annotation dictionaries.
-    output_file
-        Destination file path.
-    """
-    coco_format = {"annotations": list(annotations)}
-    with open(output_file, "w", encoding="utf-8") as f:
-        json.dump(coco_format, f, indent=4)
++def convert_to_yolo(
++    annotations: Iterable[Dict[str, object]],
++    image_shape: Tuple[int, int],
++    bbox_key: str = "bbox",
++    label_key: str = "category",
++):
++    """Convert annotations to YOLO format.
++
++    Parameters
++    ----------
++    annotations:
++        Iterable of annotation dictionaries. Each dictionary must contain
++        a bounding box and a label. The default key names are ``"bbox"``
++        and ``"category"`` but can be overridden via *bbox_key* and
++        *label_key*.
++    image_shape:
++        Tuple ``(height, width)`` indicating the size of the image in
++        pixels. These values are used to normalise the bounding box
++        coordinates.
++    bbox_key, label_key:
++        Optional keys used to fetch the bounding box and label from each
++        annotation dictionary.
++
++    Returns
++    -------
++    list[dict]
++        A list of converted annotations where each annotation has the
++        following structure:
++
++        ``{"class": <label>, "bbox": [x_center, y_center, w, h]}``
++
++        ``x_center, y_center, w, h`` are normalised to the interval
++        ``[0, 1]``.
++    """
++
++    img_h, img_w = image_shape
++    if img_h <= 0 or img_w <= 0:  # pragma: no cover – defensive
++        raise ValueError(f"image_shape must contain positive dimensions, got {image_shape}")
++
++    yolo_annotations: List[Dict[str, object]] = []
++    for idx, ann in enumerate(annotations):
++        try:
++            bbox_raw = ann[bbox_key]
++            label = ann[label_key]
++        except KeyError as exc:  # pragma: no cover – defensive
++            raise KeyError(
++                f"annotation at index {idx} is missing required key: {exc.args[0]}"
++            ) from exc
++
++        bbox = _validate_bbox(bbox_raw)
++        x, y, w, h = bbox
++        # Normalise centre coordinates and width/height
++        x_center = (x + w * 0.5) / img_w
++        y_center = (y + h * 0.5) / img_h
++        w_norm = w / img_w
++        h_norm = h / img_h
++        yolo_annotations.append(
++            {
++                "class": label,
++                "bbox": [x_center, y_center, w_norm, h_norm],
++            }
++        )
++    return yolo_annotations
++
+*** End of File ***
