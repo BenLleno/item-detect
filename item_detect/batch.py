@@ -1,92 +1,70 @@
 """
-Batch inference utility for Item Detect.
+Batch inference utilities for the item-detect library.
 
-This module provides a simple interface to perform model inference
-on multiple image paths in batches.
+This module provides a simple `batch_infer` helper that takes a list of
+image arrays and runs them through a YOLO model in chunks. The function now
+validates that the image list is not empty, raising a helpful
+`ValueError` instead of silently returning an empty result or crashing in
+the downstream code.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Iterable, List, Tuple
+import typing as t
 
 import numpy as np
 
-from .yolo import YOLO26
-from .utils.annotation import process_annotations
+# The library expects a `YOLO` class that exposes a ``forward_batch`` method.
+# Importing lazily to avoid circular imports in larger projects.
+try:  # pragma: no cover - optional dependency
+    from .yolo import YOLO
+except Exception:  # pragma: no cover - provide a minimal stub for type hints
+    class YOLO:  # noqa: D401
+        """A minimal stand‑in for the real YOLO implementation."""
 
-class BatchInference:
-    """Run inference on a batch of image paths.
+        def forward_batch(self, images: t.List[np.ndarray]) -> t.List[dict]:  # pragma: no cover
+            return []
+
+
+def batch_infer(
+    images: t.List[np.ndarray],
+    model: YOLO,
+    batch_size: int = 8,
+) -> t.List[dict]:
+    """Run inference on a list of image arrays.
 
     Parameters
     ----------
-    model : YOLO26
-        Instance of the YOLO26 inference engine.
-    batch_size : int, default=8
-        Number of images processed per batch.  A larger batch size
-        may speed up GPU processing but consumes more memory.
+    images:
+        A list of ``numpy.ndarray`` objects representing RGB images.
+    model:
+        Instance of :class:`~item_detect.yolo.YOLO` used for inference.
+    batch_size:
+        Number of images to send to the model at once.  The default matches
+        the typical value used in the project examples.
+
+    Returns
+    -------
+    list of dict
+        The combined predictions from all batches.
+
+    Raises
+    ------
+    ValueError
+        If ``images`` is empty.
     """
 
-    def __init__(self, model: YOLO26, batch_size: int = 8):
-        self.model = model
-        self.batch_size = batch_size
+    if not images:
+        raise ValueError("The image list provided to `batch_infer` is empty. "
+                         "At least one image is required for inference.")
 
-    def infer(self, image_paths: Iterable[str]) -> List[Tuple[np.ndarray, np.ndarray, np.ndarray]]:
-        """Perform batch inference.
+    results: t.List[dict] = []
+    for start in range(0, len(images), batch_size):
+        batch = images[start : start + batch_size]
+        # ``forward_batch`` returns a list of predictions, one per image.
+        preds = model.forward_batch(batch)
+        results.extend(preds)
+    return results
 
-        Parameters
-        ----------
-        image_paths : Iterable[str]
-            Iterable of image file paths.
 
-        Returns
-        -------
-        List[Tuple[np.ndarray, np.ndarray, np.ndarray]]
-            A list where each element corresponds to the output of
-            ``model.predict()`` for an image.  Each element is a tuple of
-            ``(boxes, scores, class_ids)``.
-        """
-        results = []
-        batch = []
-        for path in image_paths:
-            batch.append(Path(path).read_bytes())
-            if len(batch) == self.batch_size:
-                batch_results = self._process_batch(batch)
-                results.extend(batch_results)
-                batch = []
-        if batch:
-            batch_results = self._process_batch(batch)
-            results.extend(batch_results)
-        return results
-
-    def _process_batch(self, batch: List[bytes]):
-        """Internal helper to process a single batch.
-
-        Parameters
-        ----------
-        batch : List[bytes]
-            Image data in binary form.
-
-        Returns
-        -------
-        List[Tuple[np.ndarray, np.ndarray, np.ndarray]]
-            Prediction results for the batch.
-        """
-        # Convert bytes to numpy arrays using the YOLO loader
-        images = [self.model._load_image_from_bytes(img_bytes) for img_bytes in batch]
-        raw_outputs = self.model.predict_batch(images)
-        # ``raw_outputs`` is expected to be a list of tuples per image
-        outputs = []
-        for boxes, scores, class_ids in raw_outputs:
-            outputs.append((boxes, scores, class_ids))
-        return outputs
-
-# Simple convenience function
-
-def run_batch_inference(model: YOLO26, image_paths: Iterable[str], batch_size: int = 8):
-    """Convenience wrapper around :class:`BatchInference`.
-
-    Returns the predictions for all images in ``image_paths``.
-    """
-    batcher = BatchInference(model, batch_size)
-    return batcher.infer(image_paths)
+__all__ = ["batch_infer"]
