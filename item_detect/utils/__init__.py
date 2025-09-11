@@ -1,16 +1,11 @@
-"""Utility subpackage for item_detect.
+"""
+Utility package for the item_detect library.
 
-Provides convenient imports of common helper modules.
+No explicit public interface is defined here; importing submodules directly
+is the preferred usage.  The following helpers are exposed for convenience.
 """
 
-from . import annotation
-from . import export
-from . import io
-from . import serializer
-
-__all__ = [
-    "annotation",
-    "export",
-    "io",
-    "serializer",
-]
+# Expose device helper
+from .device import get_device
+# Expose auto YOLO inference wrapper
+from .auto_yolo import predict_auto
